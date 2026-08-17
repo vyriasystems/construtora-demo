@@ -1,0 +1,113 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink: #0b0b0c;
+  --bronze: #c4a46a;
+  --bone: #f4f0e8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background: var(--ink);
+  color: var(--bone);
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+::selection {
+  background: rgba(196, 164, 106, 0.35);
+  color: #fff;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #070708;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2a2a2e;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #c4a46a;
+}
+
+@layer components {
+  .kicker {
+    @apply mb-5 text-[11px] font-medium uppercase tracking-kicker text-bronze;
+  }
+
+  .display {
+    @apply font-display text-4xl font-medium leading-[1.08] tracking-tight text-bone sm:text-5xl lg:text-[3.75rem];
+  }
+
+  .panel {
+    @apply border border-white/[0.08] bg-ink-raised/70 backdrop-blur-md;
+  }
+}
+
+@keyframes pulse-arrow {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(7px);
+  }
+}
+
+@keyframes logo-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 8px rgba(196, 164, 106, 0.28));
+  }
+  50% {
+    filter: drop-shadow(0 0 26px rgba(196, 164, 106, 0.72));
+  }
+}
+
+.scroll-hint {
+  animation: pulse-arrow 2.2s ease-in-out infinite;
+}
+
+.logo-glow {
+  animation: logo-glow 3.6s ease-in-out infinite;
+}
+
+.map-frame iframe {
+  filter: grayscale(0.9) sepia(0.22) contrast(1.12) brightness(0.62);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-hint,
+  .logo-glow {
+    animation: none;
+  }
+}
+
+video::-webkit-media-controls {
+  display: none !important;
+}
