@@ -1,7 +1,8 @@
 "use client";
 
-import { motion } from "framer-motion";
-import type { ReactNode } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { useEffect, useState, type ReactNode } from "react";
+import { isIOSDevice } from "@/lib/device";
 
 export function Reveal({
   children,
@@ -12,6 +13,17 @@ export function Reveal({
   className?: string;
   delay?: number;
 }) {
+  const reduced = useReducedMotion();
+  const [lite, setLite] = useState(true);
+
+  useEffect(() => {
+    setLite(Boolean(reduced) || isIOSDevice());
+  }, [reduced]);
+
+  if (lite) {
+    return <div className={className}>{children}</div>;
+  }
+
   return (
     <motion.div
       className={className}

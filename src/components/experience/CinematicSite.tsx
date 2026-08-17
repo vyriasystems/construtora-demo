@@ -14,76 +14,23 @@ import { Plantas } from "@/components/sections/Plantas";
 import { SmoothScroll, useLenis } from "@/components/experience/SmoothScroll";
 import { VideoStage } from "@/components/experience/VideoStage";
 import { Logo } from "@/components/ui/Logo";
+import { isIOSDevice, prefersReducedMotion } from "@/lib/device";
+import { bindInlineVideo, clamp, readScrollProgress, unlockVideo } from "@/lib/video";
 import { nav, site } from "@/lib/content";
 
 gsap.registerPlugin(ScrollTrigger);
 
-type FrameManifest = {
-  files: string[];
-};
-
-function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function needsCanvasFallback() {
-  const ua = navigator.userAgent;
-  return (
-    /iP(hone|ad|od)/.test(ua) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
-  );
-}
-
-async function loadFrames(): Promise<HTMLImageElement[] | null> {
-  try {
-    const response = await fetch("/frames/manifest.json", { cache: "force-cache" });
-    if (!response.ok) return null;
-    const manifest = (await response.json()) as FrameManifest;
-    if (!manifest.files?.length) return null;
-    return Promise.all(
-      manifest.files.map(
-        (src) =>
-          new Promise<HTMLImageElement>((resolve, reject) => {
-            const image = new Image();
-            image.onload = () => resolve(image);
-            image.onerror = () => reject(new Error(src));
-            image.src = src;
-          }),
-      ),
-    );
-  } catch {
-    return null;
-  }
-}
-
-function coverDraw(
-  ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement,
-  width: number,
-  height: number,
-) {
-  const imageRatio = image.width / image.height;
-  const canvasRatio = width / height;
-  let dw = width;
-  let dh = height;
-  let dx = 0;
-  let dy = 0;
-  if (imageRatio > canvasRatio) {
-    dw = height * imageRatio;
-    dx = (width - dw) / 2;
-  } else {
-    dh = width / imageRatio;
-    dy = (height - dh) / 2;
-  }
-  ctx.drawImage(image, dx, dy, dw, dh);
-}
+const MAX_RATE = 8;
+const MIN_RATE = 0.35;
 
 export function CinematicSite() {
   const [reduced, setReduced] = useState(false);
+  const [ios, setIos] = useState(false);
   const [booted, setBooted] = useState(false);
 
   useEffect(() => {
     setReduced(prefersReducedMotion());
+    setIos(isIOSDevice());
     setBooted(true);
   }, []);
 
@@ -92,21 +39,17 @@ export function CinematicSite() {
   }
 
   return (
-    <SmoothScroll enabled={!reduced}>
-      <ExperienceBody reduced={reduced} />
+    <SmoothScroll enabled={!reduced && !ios}>
+      <ExperienceBody reduced={reduced} ios={ios} />
     </SmoothScroll>
   );
 }
 
-function ExperienceBody({ reduced }: { reduced: boolean }) {
+function ExperienceBody({ reduced, ios }: { reduced: boolean; ios: boolean }) {
   const lenis = useLenis();
   const trackRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const framesRef = useRef<HTMLImageElement[]>([]);
-  const progressRef = useRef(0);
-  const modeRef = useRef<"video" | "canvas">("video");
-  const [mode, setMode] = useState<"video" | "canvas">("video");
   const [ready, setReady] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeId, setActiveId] = useState<(typeof nav)[number]["id"]>("hero");
@@ -118,111 +61,151 @@ function ExperienceBody({ reduced }: { reduced: boolean }) {
   useEffect(() => {
     const stage = stageRef.current;
     const track = trackRef.current;
-    if (!stage || !track) return;
-
-    const foundVideo = stage.querySelector<HTMLVideoElement>("[data-scrub-video]");
-    const foundCanvas = stage.querySelector<HTMLCanvasElement>("[data-scrub-canvas]");
-    if (!foundVideo || !foundCanvas) return;
-
-    const video = foundVideo;
-    const canvas = foundCanvas;
-    const ctx = canvas.getContext("2d", { alpha: false });
+    const video = stage?.querySelector<HTMLVideoElement>("[data-scrub-video]");
+    if (!stage || !track || !video) return;
 
     let cancelled = false;
-    let trigger: ScrollTrigger | undefined;
     let raf = 0;
-    let targetTime = 0;
+    let trigger: ScrollTrigger | undefined;
+    let progress = 0;
+    let lastTime = 0;
+    let lastY = window.scrollY;
+    let liveRate = 1;
 
-    const preventPlay = () => {
-      video.pause();
-    };
+    bindInlineVideo(video);
+    video.loop = ios;
+    video.pause();
 
-    function paint(progress: number) {
-      if (modeRef.current === "canvas" && ctx && framesRef.current.length) {
-        const last = framesRef.current.length - 1;
-        const index = Math.min(last, Math.max(0, Math.round(progress * last)));
-        coverDraw(ctx, framesRef.current[index], canvas.width, canvas.height);
+    function updateBar(value: number) {
+      if (barRef.current) barRef.current.style.transform = `scaleX(${value})`;
+    }
+
+    function tickIOS(now: number) {
+      raf = requestAnimationFrame(tickIOS);
+      if (!lastTime) {
+        lastTime = now;
+        lastY = window.scrollY;
         return;
       }
+      const dt = Math.max(0.008, (now - lastTime) / 1000);
+      const y = window.scrollY;
+      const velocity = (y - lastY) / dt;
+      lastY = y;
+      lastTime = now;
+
+      const scrolling = Math.abs(velocity) > 28;
+      const targetRate = scrolling ? clamp(1 + velocity / 1400, 0.7, 2.15) : 1;
+      liveRate += (targetRate - liveRate) * 0.18;
+      if (Math.abs(video.playbackRate - liveRate) > 0.03) {
+        video.playbackRate = liveRate;
+      }
+      if (video.paused) void unlockVideo(video);
+      updateBar(readScrollProgress());
+    }
+
+    function tickDesktop(now: number) {
+      raf = requestAnimationFrame(tickDesktop);
       if (!video.duration || Number.isNaN(video.duration)) return;
-      targetTime = Math.min(video.duration - 0.04, Math.max(0, progress * video.duration));
-      if (!raf) {
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          if (Math.abs(video.currentTime - targetTime) > 0.008) {
-            video.currentTime = targetTime;
-          }
+      if (!lastTime) {
+        lastTime = now;
+        return;
+      }
+      const dt = Math.max(0.008, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const end = Math.max(0.05, video.duration - 0.05);
+      const target = progress * end;
+      const drift = target - video.currentTime;
+
+      updateBar(progress);
+
+      if (Math.abs(drift) < 0.04) {
+        if (!video.paused) video.pause();
+        video.playbackRate = 1;
+        return;
+      }
+
+      let rate = clamp(drift * 3.2, -MAX_RATE, MAX_RATE);
+      if (Math.abs(rate) < MIN_RATE) {
+        rate = drift > 0 ? MIN_RATE : -MIN_RATE;
+      }
+
+      if (rate < 0) {
+        video.playbackRate = rate;
+        if (video.playbackRate >= 0) {
+          if (typeof video.fastSeek === "function") video.fastSeek(target);
+          else video.currentTime = target;
+          video.pause();
+          return;
+        }
+      } else {
+        video.playbackRate = rate;
+      }
+
+      if (video.paused) {
+        void video.play().catch(() => {
+          video.pause();
         });
       }
-    }
-
-    function resizeCanvas() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(window.innerWidth * dpr);
-      canvas.height = Math.floor(window.innerHeight * dpr);
-      paint(progressRef.current);
-    }
-
-    function updateChrome(progress: number) {
-      progressRef.current = progress;
-      if (barRef.current) {
-        barRef.current.style.transform = `scaleX(${progress})`;
-      }
-      paint(progress);
+      void dt;
     }
 
     async function boot() {
-      video.pause();
-      video.addEventListener("play", preventPlay);
+      const waitReady = new Promise<void>((resolve) => {
+        if (video.readyState >= 2) resolve();
+        else {
+          video.addEventListener("canplay", () => resolve(), { once: true });
+          video.addEventListener("loadeddata", () => resolve(), { once: true });
+        }
+      });
 
-      await Promise.race([
-        new Promise<void>((resolve) => {
-          if (video.readyState >= 1) resolve();
-          else video.addEventListener("loadedmetadata", () => resolve(), { once: true });
-        }),
-        new Promise<void>((resolve) => setTimeout(resolve, 4000)),
-      ]);
+      await Promise.race([waitReady, new Promise<void>((r) => setTimeout(r, 3000))]);
       if (cancelled) return;
 
-      const frames = await loadFrames();
-      if (cancelled) return;
-      if (frames?.length) framesRef.current = frames;
+      bindInlineVideo(video);
 
-      const useCanvas = needsCanvasFallback() && Boolean(frames?.length);
-      modeRef.current = useCanvas ? "canvas" : "video";
-      setMode(modeRef.current);
-
-      video.pause();
-      video.currentTime = 0;
-      resizeCanvas();
+      if (ios) {
+        const unlock = () => void unlockVideo(video);
+        unlock();
+        window.addEventListener("touchstart", unlock, { passive: true });
+        window.addEventListener("scroll", unlock, { passive: true, once: true });
+        if (!reduced) raf = requestAnimationFrame(tickIOS);
+        setReady(true);
+        return () => {
+          window.removeEventListener("touchstart", unlock);
+        };
+      }
 
       if (!reduced) {
         trigger = ScrollTrigger.create({
           trigger: track,
           start: "top top",
           end: "bottom bottom",
-          scrub: 0.5,
-          onUpdate: (self) => updateChrome(self.progress),
+          onUpdate: (self) => {
+            progress = self.progress;
+          },
         });
-      } else {
-        paint(0);
+        raf = requestAnimationFrame(tickDesktop);
       }
 
       setReady(true);
       requestAnimationFrame(() => ScrollTrigger.refresh());
+      return undefined;
     }
 
-    void boot();
-    window.addEventListener("resize", resizeCanvas);
+    let extraCleanup: (() => void) | undefined;
+    void boot().then((cleanup) => {
+      extraCleanup = cleanup;
+    });
 
     return () => {
       cancelled = true;
-      window.removeEventListener("resize", resizeCanvas);
-      video.removeEventListener("play", preventPlay);
+      extraCleanup?.();
       trigger?.kill();
       if (raf) cancelAnimationFrame(raf);
+      video.pause();
     };
-  }, [reduced]);
+  }, [ios, reduced]);
 
   useEffect(() => {
     const nodes = nav
@@ -256,7 +239,7 @@ function ExperienceBody({ reduced }: { reduced: boolean }) {
   return (
     <>
       <Loader visible={!ready} />
-      <VideoStage ref={stageRef} mode={mode} />
+      <VideoStage ref={stageRef} />
 
       <div
         ref={barRef}
@@ -264,7 +247,7 @@ function ExperienceBody({ reduced }: { reduced: boolean }) {
         style={{ transform: "scaleX(0)" }}
       />
 
-      <header className="fixed inset-x-0 top-0 z-30 border-b border-white/5 bg-ink/35 backdrop-blur-md">
+      <header className="site-header fixed inset-x-0 top-0 z-30 border-b border-white/5 bg-ink/80">
         <div className="mx-auto flex h-[4.5rem] max-w-6xl items-center justify-between px-5 sm:px-8">
           <button type="button" onClick={() => scrollToId("hero")} aria-label="VÓRTICE — Início">
             <Logo compact />

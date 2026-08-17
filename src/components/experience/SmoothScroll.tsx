@@ -33,10 +33,11 @@ export function SmoothScroll({
       gsap.registerPlugin(ScrollTrigger);
 
       instance = new Lenis({
-        duration: 1.2,
+        duration: 1.05,
         smoothWheel: true,
         syncTouch: false,
-        touchMultiplier: 1.05,
+        touchMultiplier: 1,
+        autoRaf: false,
       });
 
       instance.on("scroll", ScrollTrigger.update);

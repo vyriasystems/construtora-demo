@@ -16,6 +16,7 @@ html,
 body {
   background: var(--ink);
   color: var(--bone);
+  overscroll-behavior-y: none;
 }
 
 html.lenis,
@@ -97,6 +98,24 @@ html.lenis body {
   animation: logo-glow 3.6s ease-in-out infinite;
 }
 
+.site-header {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+@supports (-webkit-touch-callout: none) {
+  .site-header {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(11, 11, 12, 0.92);
+  }
+
+  .logo-glow,
+  .scroll-hint {
+    animation: none;
+  }
+}
+
 .map-frame iframe {
   filter: grayscale(0.9) sepia(0.22) contrast(1.12) brightness(0.62);
 }
@@ -106,6 +125,13 @@ html.lenis body {
   .logo-glow {
     animation: none;
   }
+}
+
+.immersive-video {
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 video::-webkit-media-controls {

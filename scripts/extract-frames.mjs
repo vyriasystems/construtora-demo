@@ -73,22 +73,22 @@ async function main() {
     "-i",
     input,
     "-vf",
-    "fps=6,scale=960:-2",
+    "fps=12,scale=720:-2",
     "-c:v",
     "mjpeg",
     "-q:v",
-    "5",
+    "7",
     path.join(framesDir, "frame-%03d.jpg"),
   ]);
 
   const files = (await fs.readdir(framesDir))
     .filter((file) => /\.(webp|jpg|jpeg)$/i.test(file))
     .sort()
-    .map((file) => `/frames/${file}`);
+    .map((file) => `/frames/${file}?v=12`);
 
   await fs.writeFile(
     path.join(framesDir, "manifest.json"),
-    JSON.stringify({ fps: 6, count: files.length, files }, null, 2),
+    JSON.stringify({ fps: 12, count: files.length, files }, null, 2),
   );
 
   console.log(`Wrote ${files.length} frames.`);
